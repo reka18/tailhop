@@ -1,0 +1,16 @@
+[package]
+name = "tailhop"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+description = "Pick a machine on your tailnets and ssh into it, with preflight checks"
+repository = "https://github.com/Skeptic-Dog-Software/tailhop"
+publish = false
+
+[dependencies]
+anyhow = "1.0.104"
+clap = { version = "4.6.7", features = ["derive", "env"] }
+crossterm = "0.29.0"
+serde = { version = "1.0.229", features = ["derive"] }
+serde_json = "1.0.154"
+toml = "1.1.8"

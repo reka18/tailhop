@@ -1,0 +1,17 @@
+# tailhop reads ~/.config/tailhop/config.toml ($XDG_CONFIG_HOME is honored),
+# or the file named by --config / $TAILHOP_CONFIG.
+
+# Hosts to offer, as [user@]machine.<tailnet>.ts.net. The tailnet is the label
+# just before .ts.net. Hosts on the tailnet the Tailscale app is signed in to
+# are reached directly; hosts on any other tailnet go through an extra
+# userspace tailscaled that tailhop starts on demand.
+hosts = [
+  "me@server.tail1234ab.ts.net",
+  "me@laptop.tail1234ab.ts.net",
+  "admin@build-box.tail5678cd.ts.net",
+]
+
+# Optional overrides (defaults shown):
+# tailscale  = "/Applications/Tailscale.app/Contents/MacOS/Tailscale"  # else `tailscale` on PATH
+# tailscaled = "tailscaled"                                            # also $TAILSCALED
+# extra_dir  = "~/.tailscale-extra"
