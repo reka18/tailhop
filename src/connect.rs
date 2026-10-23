@@ -116,6 +116,12 @@ pub fn connect(
         eprintln!(
             "Status 255 means the connection or authentication itself failed (not the remote command)."
         );
+        if cfg.user_for(&host.fqdn).is_none() {
+            eprintln!(
+                "If that was the wrong login user, `tailhop <user>@{}` logs in as <user> and remembers it.",
+                host.machine()
+            );
+        }
     }
     Ok(ExitCode::from(u8::try_from(code).unwrap_or(1)))
 }

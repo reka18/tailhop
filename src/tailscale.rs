@@ -80,6 +80,19 @@ impl Tailscale {
         }
         Ok(())
     }
+
+    /// Signs the daemon at `socket` out, removing its node from the tailnet.
+    pub fn logout(&self, socket: &Path) -> Result<()> {
+        let status = self
+            .command(Some(socket))
+            .arg("logout")
+            .stdin(Stdio::null())
+            .status()?;
+        if !status.success() {
+            bail!("tailscale logout failed ({status})");
+        }
+        Ok(())
+    }
 }
 
 pub fn socket_flag(socket: &Path) -> String {
@@ -92,8 +105,16 @@ pub struct Status {
     pub backend_state: String,
     /// This node's MagicDNS name, e.g. `mac.tail1234ab.ts.net`.
     pub self_name: String,
-    /// MagicDNS names of the peers that are online right now.
-    pub online: Vec<String>,
+    /// The peers that are online right now.
+    pub online: Vec<Peer>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct Peer {
+    /// MagicDNS name, normalized.
+    pub name: String,
+    /// As Tailscale reports it: `linux`, `macOS`, `windows`, `iOS`, ...
+    pub os: String,
 }
 
 impl Status {
@@ -113,6 +134,8 @@ impl Status {
             dns_name: String,
             #[serde(rename = "Online", default)]
             online: bool,
+            #[serde(rename = "OS", default)]
+            os: String,
         }
 
         let raw: Raw = serde_json::from_slice(json)?;
@@ -127,7 +150,10 @@ impl Status {
                 .unwrap_or_default()
                 .into_values()
                 .filter(|p| p.online)
-                .map(|p| normalize(&p.dns_name))
+                .map(|p| Peer {
+                    name: normalize(&p.dns_name),
+                    os: p.os,
+                })
                 .collect(),
         })
     }
@@ -140,9 +166,14 @@ impl Status {
         tailnet_of(&self.self_name)
     }
 
+    /// The tailnet, but only while the daemon is connected to it.
+    pub fn running_tailnet(&self) -> Option<&str> {
+        self.tailnet().filter(|_| self.running())
+    }
+
     /// Whether `fqdn` (already normalized) is this node or an online peer.
     pub fn is_online(&self, fqdn: &str) -> bool {
-        self.self_name == fqdn || self.online.iter().any(|p| p == fqdn)
+        self.self_name == fqdn || self.online.iter().any(|p| p.name == fqdn)
     }
 }
 
@@ -177,14 +208,21 @@ mod tests {
             "BackendState": "Running",
             "Self": {"DNSName": "Mac.tail1234ab.ts.net.", "Online": true},
             "Peer": {
-                "nodekey:a": {"DNSName": "server.tail1234ab.ts.net.", "Online": true},
-                "nodekey:b": {"DNSName": "laptop.tail1234ab.ts.net.", "Online": false}
+                "nodekey:a": {"DNSName": "server.tail1234ab.ts.net.", "Online": true, "OS": "linux"},
+                "nodekey:b": {"DNSName": "laptop.tail1234ab.ts.net.", "Online": false, "OS": "linux"}
             }
         }"#;
         let status = Status::parse(json).unwrap();
         assert!(status.running());
         assert_eq!(status.self_name, "mac.tail1234ab.ts.net");
         assert_eq!(status.tailnet(), Some("tail1234ab"));
+        assert_eq!(
+            status.online,
+            [Peer {
+                name: "server.tail1234ab.ts.net".into(),
+                os: "linux".into()
+            }]
+        );
         assert!(status.is_online("server.tail1234ab.ts.net"));
         assert!(status.is_online("mac.tail1234ab.ts.net"));
         assert!(!status.is_online("laptop.tail1234ab.ts.net"));

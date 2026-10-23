@@ -1,10 +1,16 @@
 # tailhop reads ~/.config/tailhop/config.toml ($XDG_CONFIG_HOME is honored),
-# or the file named by --config / $TAILHOP_CONFIG.
+# or the file named by --config / $TAILHOP_CONFIG. The file and every key in
+# it are optional.
 
-# Hosts to offer, as [user@]machine.<tailnet>.ts.net. The tailnet is the label
-# just before .ts.net. Hosts on the tailnet the Tailscale app is signed in to
-# are reached directly; hosts on any other tailnet go through an extra
-# userspace tailscaled that tailhop starts on demand.
+# tailhop offers every machine that is online on the tailnet the Tailscale
+# app is connected to (phones and tablets excluded). Set this to false to
+# offer only the hosts listed below.
+# autodetect = true
+
+# Hosts to always offer, listed first, as [user@]machine.<tailnet>.ts.net.
+# The tailnet is the label just before .ts.net. Listing a host autodetect
+# would find anyway sets the user to log in as. Hosts on another tailnet go
+# through an extra userspace tailscaled that tailhop starts on demand.
 hosts = [
   "me@server.tail1234ab.ts.net",
   "me@laptop.tail1234ab.ts.net",

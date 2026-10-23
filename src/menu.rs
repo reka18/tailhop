@@ -57,7 +57,7 @@ fn draw(out: &mut impl Write, hosts: &[Host], reach: &[Reach], selected: usize) 
         };
         queue!(out, terminal::Clear(ClearType::UntilNewLine))?;
         // Raw mode: a bare \n wouldn't return to column 0.
-        write!(out, "{line}  {}\r\n", reach.tag())?;
+        write!(out, "{line}  {}\r\n", reach.tag(&host.tailnet))?;
     }
     out.flush()
 }

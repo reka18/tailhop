@@ -1,4 +1,5 @@
-//! The host list and optional overrides, read from a small TOML file.
+//! Pinned hosts and optional overrides, read from a small TOML file. The file
+//! itself is optional too: without it, hosts come from autodetection alone.
 
 use std::env;
 use std::fs;
@@ -15,14 +16,21 @@ pub const EXAMPLE: &str = include_str!("../config.example.toml");
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
+    #[serde(default)]
     hosts: Vec<String>,
+    autodetect: Option<bool>,
     tailscale: Option<PathBuf>,
     tailscaled: Option<PathBuf>,
     extra_dir: Option<PathBuf>,
 }
 
 pub struct Config {
+    /// Where the config was (or would have been) read from.
+    pub path: PathBuf,
+    /// Always offered, ahead of anything autodetected.
     pub hosts: Vec<Host>,
+    /// Also offer whatever is online on the Tailscale app's tailnet.
+    pub autodetect: bool,
     pub tailscale: Option<PathBuf>,
     pub tailscaled: Option<PathBuf>,
     /// Extra daemons keep their state, socket and log in `<extra_dir>/<tailnet>/`.
@@ -30,36 +38,41 @@ pub struct Config {
 }
 
 impl Config {
+    /// Reads the config at `path`, or at the default location. A missing file
+    /// is an error only when it was asked for explicitly.
     pub fn load(path: Option<&Path>) -> Result<Config> {
         let home = home_dir()?;
-        let path = match path {
-            Some(path) => path.to_path_buf(),
-            None => default_path(&home),
-        };
+        let explicit = path.is_some();
+        let path = path.map_or_else(|| default_path(&home), Path::to_path_buf);
         let text = match fs::read_to_string(&path) {
             Ok(text) => text,
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                bail!(
-                    "no config at {}\nCreate it, for example:\n\n{EXAMPLE}",
-                    path.display()
-                )
-            }
+            Err(e) if e.kind() == io::ErrorKind::NotFound && !explicit => String::new(),
             Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
         };
-        Config::parse(&text, &home).with_context(|| format!("in {}", path.display()))
+        let mut cfg =
+            Config::parse(&text, &home).with_context(|| format!("in {}", path.display()))?;
+        cfg.path = path;
+        Ok(cfg)
+    }
+
+    /// The user the config pins for `fqdn`, if it lists that host with one.
+    pub fn user_for(&self, fqdn: &str) -> Option<&str> {
+        self.hosts
+            .iter()
+            .find(|h| h.fqdn == fqdn)
+            .and_then(|h| h.user.as_deref())
     }
 
     pub fn parse(text: &str, home: &Path) -> Result<Config> {
         let file: File = toml::from_str(text)?;
-        if file.hosts.is_empty() {
-            bail!("`hosts` is empty");
-        }
         Ok(Config {
+            path: PathBuf::new(),
             hosts: file
                 .hosts
                 .iter()
                 .map(|h| Host::parse(h))
                 .collect::<Result<_>>()?,
+            autodetect: file.autodetect.unwrap_or(true),
             tailscale: file.tailscale.map(|p| expand_tilde(&p, home)),
             tailscaled: file.tailscaled.map(|p| expand_tilde(&p, home)),
             extra_dir: file
@@ -67,50 +80,62 @@ impl Config {
                 .map_or_else(|| home.join(".tailscale-extra"), |p| expand_tilde(&p, home)),
         })
     }
+}
 
-    /// Resolves a host named on the command line: its menu number, an exact
-    /// `user@fqdn`, `fqdn`, `user@machine` or `machine`, or else any
-    /// unambiguous part of `user@fqdn`.
-    pub fn find_host(&self, query: &str) -> Result<usize> {
-        if let Ok(n) = query.parse::<usize>() {
-            if (1..=self.hosts.len()).contains(&n) {
-                return Ok(n - 1);
-            }
-            bail!("there is no host {n}; there are {}", self.hosts.len());
-        }
-        let q = query.to_ascii_lowercase();
-        let mut found = self.indices_where(|h| {
-            [
-                h.target(),
-                h.fqdn.clone(),
-                h.label(),
-                h.machine().to_string(),
-            ]
-            .iter()
-            .any(|name| name.to_ascii_lowercase() == q)
-        });
-        if found.is_empty() {
-            found = self.indices_where(|h| h.target().to_ascii_lowercase().contains(&q));
-        }
-        let list = |ids: Vec<usize>| -> String {
-            ids.into_iter()
-                .map(|i| format!("\n  {}. {}", i + 1, self.hosts[i].target()))
-                .collect()
-        };
-        match found[..] {
-            [i] => Ok(i),
-            [] => bail!(
-                "no host matches {query:?}; configured hosts:{}",
-                list(self.indices_where(|_| true))
-            ),
-            _ => bail!("{query:?} matches more than one host:{}", list(found)),
-        }
+/// Like `find_host`, but a query that only matches once its `user@` prefix
+/// is dropped names that user as the one to log in as. Returns the host and
+/// that user, if any.
+pub fn resolve_host(hosts: &[Host], query: &str) -> Result<(usize, Option<String>)> {
+    match find_host(hosts, query) {
+        Ok(i) => Ok((i, None)),
+        Err(e) => match query.split_once('@') {
+            Some((user, rest)) if !user.is_empty() && !rest.is_empty() => find_host(hosts, rest)
+                .map(|i| (i, Some(user.to_string())))
+                .map_err(|_| e),
+            _ => Err(e),
+        },
     }
+}
 
-    fn indices_where(&self, pred: impl Fn(&Host) -> bool) -> Vec<usize> {
-        (0..self.hosts.len())
-            .filter(|&i| pred(&self.hosts[i]))
+/// Resolves a host named on the command line: its menu number, an exact
+/// `user@fqdn`, `fqdn`, `user@machine` or `machine`, or else any unambiguous
+/// part of `user@fqdn`.
+pub fn find_host(hosts: &[Host], query: &str) -> Result<usize> {
+    if let Ok(n) = query.parse::<usize>() {
+        if (1..=hosts.len()).contains(&n) {
+            return Ok(n - 1);
+        }
+        bail!("there is no host {n}; there are {}", hosts.len());
+    }
+    let q = query.to_ascii_lowercase();
+    let indices_where = |pred: &dyn Fn(&Host) -> bool| -> Vec<usize> {
+        (0..hosts.len()).filter(|&i| pred(&hosts[i])).collect()
+    };
+    let mut found = indices_where(&|h| {
+        [
+            h.target(),
+            h.fqdn.clone(),
+            h.label(),
+            h.machine().to_string(),
+        ]
+        .iter()
+        .any(|name| name.to_ascii_lowercase() == q)
+    });
+    if found.is_empty() {
+        found = indices_where(&|h| h.target().to_ascii_lowercase().contains(&q));
+    }
+    let list = |ids: Vec<usize>| -> String {
+        ids.into_iter()
+            .map(|i| format!("\n  {}. {}", i + 1, hosts[i].target()))
             .collect()
+    };
+    match found[..] {
+        [i] => Ok(i),
+        [] => bail!(
+            "no host matches {query:?}; the hosts are:{}",
+            list((0..hosts.len()).collect())
+        ),
+        _ => bail!("{query:?} matches more than one host:{}", list(found)),
     }
 }
 
@@ -189,21 +214,28 @@ fn expand_tilde(path: &Path, home: &Path) -> PathBuf {
 mod tests {
     use super::*;
 
-    fn config(hosts: &[&str]) -> Config {
-        let list: Vec<String> = hosts.iter().map(|h| format!("{h:?}")).collect();
-        Config::parse(
-            &format!("hosts = [{}]", list.join(", ")),
-            Path::new("/home/me"),
-        )
-        .unwrap()
+    fn hosts(specs: &[&str]) -> Vec<Host> {
+        specs.iter().map(|h| Host::parse(h).unwrap()).collect()
     }
 
     #[test]
     fn example_config_parses() {
         let cfg = Config::parse(EXAMPLE, Path::new("/home/me")).unwrap();
         assert_eq!(cfg.hosts.len(), 3);
+        assert!(cfg.autodetect);
         assert_eq!(cfg.extra_dir, Path::new("/home/me/.tailscale-extra"));
         assert_eq!(cfg.tailscale, None);
+    }
+
+    #[test]
+    fn everything_is_optional() {
+        let cfg = Config::parse("", Path::new("/home/me")).unwrap();
+        assert!(cfg.hosts.is_empty());
+        assert!(cfg.autodetect);
+        assert_eq!(cfg.extra_dir, Path::new("/home/me/.tailscale-extra"));
+
+        let cfg = Config::parse("autodetect = false", Path::new("/home/me")).unwrap();
+        assert!(!cfg.autodetect);
     }
 
     #[test]
@@ -227,7 +259,6 @@ mod tests {
     #[test]
     fn rejects_bad_configs() {
         let home = Path::new("/home/me");
-        assert!(Config::parse("hosts = []", home).is_err());
         assert!(Config::parse(r#"hosts = ["box.example.com"]"#, home).is_err());
         assert!(Config::parse(r#"hosts = ["@box.tail1234ab.ts.net"]"#, home).is_err());
         // Unknown keys are typos, not silently ignored.
@@ -252,22 +283,40 @@ mod tests {
 
     #[test]
     fn finds_hosts() {
-        let cfg = config(&[
+        let hosts = hosts(&[
             "me@server.tail1234ab.ts.net",
             "me@laptop.tail1234ab.ts.net",
             "admin@laptop.tail5678cd.ts.net",
             "me@server-two.tail1234ab.ts.net",
         ]);
-        assert_eq!(cfg.find_host("2").unwrap(), 1);
-        assert!(cfg.find_host("0").is_err());
-        assert!(cfg.find_host("5").is_err());
+        assert_eq!(find_host(&hosts, "2").unwrap(), 1);
+        assert!(find_host(&hosts, "0").is_err());
+        assert!(find_host(&hosts, "5").is_err());
         // An exact machine name wins over a longer one that contains it.
-        assert_eq!(cfg.find_host("server").unwrap(), 0);
-        assert_eq!(cfg.find_host("me@server-two").unwrap(), 3);
-        assert_eq!(cfg.find_host("admin@laptop").unwrap(), 2);
-        assert_eq!(cfg.find_host("laptop.tail5678cd.ts.net").unwrap(), 2);
-        assert_eq!(cfg.find_host("5678cd").unwrap(), 2);
-        assert!(cfg.find_host("laptop").is_err());
-        assert!(cfg.find_host("nothing").is_err());
+        assert_eq!(find_host(&hosts, "server").unwrap(), 0);
+        assert_eq!(find_host(&hosts, "me@server-two").unwrap(), 3);
+        assert_eq!(find_host(&hosts, "admin@laptop").unwrap(), 2);
+        assert_eq!(find_host(&hosts, "laptop.tail5678cd.ts.net").unwrap(), 2);
+        assert_eq!(find_host(&hosts, "5678cd").unwrap(), 2);
+        assert!(find_host(&hosts, "laptop").is_err());
+        assert!(find_host(&hosts, "nothing").is_err());
+    }
+
+    #[test]
+    fn a_user_prefix_picks_the_login_user() {
+        let hosts = hosts(&["me@server.tail1234ab.ts.net", "mini.tail1234ab.ts.net"]);
+        // A configured user@ is part of the name, not an override.
+        assert_eq!(resolve_host(&hosts, "me@server").unwrap(), (0, None));
+        assert_eq!(
+            resolve_host(&hosts, "root@server").unwrap(),
+            (0, Some("root".into()))
+        );
+        assert_eq!(
+            resolve_host(&hosts, "ray@mini").unwrap(),
+            (1, Some("ray".into()))
+        );
+        assert_eq!(resolve_host(&hosts, "mini").unwrap(), (1, None));
+        assert!(resolve_host(&hosts, "ray@nothing").is_err());
+        assert!(resolve_host(&hosts, "@mini").is_err());
     }
 }

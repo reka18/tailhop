@@ -6,16 +6,17 @@ whether each host can be reached and explains why when it can't.
 ```
 $ tailhop
 Select a machine (arrows + Enter, q to quit):
-Current tailnet: tail1234ab (Running)
+Tailnets: tail1234ab (Tailscale app, Running), tail5678cd (connected)
 > 1. ssh me@server          online
   2. ssh me@laptop          offline
-  3. ssh admin@build-box    other tailnet (extra daemon will start)
+  3. ssh admin@build-box    online (via tail5678cd)
 ```
 
-The Tailscale app is signed in to one tailnet at a time. Hosts on that tailnet
-are reached directly. Hosts on any other tailnet go through a second tailscaled
-in userspace-networking mode. tailhop starts it on demand, and it needs no
-root.
+The Tailscale app is signed in to one tailnet at a time. tailhop keeps any
+number of other tailnets connected alongside it, each through its own
+tailscaled in userspace-networking mode, which needs no root. Hosts on the
+app's tailnet are reached directly, and hosts on the others go through their
+tailnet's daemon. Either way you just pick the machine.
 
 ## Install
 
@@ -27,8 +28,21 @@ Or, from a clone, `cargo install --path .`.
 
 ## Configure
 
-List your hosts in `~/.config/tailhop/config.toml` (`$XDG_CONFIG_HOME` is
-honored; `--config` or `$TAILHOP_CONFIG` point it elsewhere):
+You don't need a config to get started. tailhop lists every machine that's
+online on the tailnet the Tailscale app is connected to, and on every tailnet
+you've joined (see [Multiple tailnets](#multiple-tailnets)). It skips phones,
+tablets and the machine you're on.
+
+**Login users.** The first time you connect to a machine with no known
+username, tailhop asks which one to log in as. Your local username is the
+default. tailhop remembers the answer in `~/.local/state/tailhop/users.toml`
+(`$XDG_STATE_HOME` is honored) and shows it in the menu from then on. To
+change it, connect once with `tailhop <user>@<machine>`. If `~/.ssh/config`
+already sets a username for the machine, tailhop uses it and doesn't ask.
+
+A config file pins hosts to the top of the list. Put it at
+`~/.config/tailhop/config.toml` (`$XDG_CONFIG_HOME` is honored; `--config` or
+`$TAILHOP_CONFIG` point it elsewhere):
 
 ```toml
 hosts = [
@@ -38,9 +52,16 @@ hosts = [
 ```
 
 Each entry is `[user@]machine.<tailnet>.ts.net`, the host's full MagicDNS
-name. The tailnet is read from the label just before `.ts.net`. See
-[`config.example.toml`](config.example.toml) for optional overrides of the
-tailscale and tailscaled binaries and the extra daemon's state directory.
+name. tailhop reads the tailnet from the label just before `.ts.net`. Pinned
+hosts are always listed, even when they're offline. List a host to:
+
+- set the user to log in as
+- keep it in a fixed position
+- reach it on another tailnet
+
+Add `autodetect = false` to list only the pinned hosts. See
+[`config.example.toml`](config.example.toml) for the other overrides: the
+tailscale and tailscaled binaries, and the extra daemon's state directory.
 
 ## Use
 
@@ -48,10 +69,31 @@ tailscale and tailscaled binaries and the extra daemon's state directory.
 | --- | --- |
 | `tailhop` | Menu. Up/Down or k/j to move, 1-9 to jump, Enter to connect, q to quit. |
 | `tailhop server` | Connect without the menu. Takes a number, `machine`, `user@machine`, `user@fqdn`, or any unambiguous part of one. |
+| `tailhop ray@mini` | Log in as `ray`. For a machine the config doesn't pin a username for, tailhop also remembers `ray`. |
 | `tailhop server -- -L 8080:localhost:80` | Pass extra arguments, or a remote command, to ssh. |
 | `tailhop --list` | Print each host's status and exit. |
+| `tailhop up` | Connect every tailnet tailhop knows of, signing in where needed. |
+| `tailhop join` | Sign in to another tailnet and keep it connected. |
+| `tailhop leave tail5678cd` | Sign out of a joined tailnet and forget it. |
 
-tailhop exits with ssh's exit status.
+When it connects you to a host, tailhop exits with ssh's exit status.
+
+## Multiple tailnets
+
+1. Run `tailhop join` once for each tailnet the Tailscale app isn't connected
+   to. It prints a login URL. Sign in to the account that owns the tailnet,
+   and tailhop saves that tailnet under its name. You don't need to know the
+   name beforehand.
+2. Run `tailhop up` to sign in to every tailnet a configured host is on.
+3. After that it's hands-off. Whenever tailhop runs, it restarts any saved
+   tailnet whose daemon stopped (after a reboot, say) without asking you to
+   sign in again. The menu lists devices from all of them.
+4. A tailnet that needs signing in again, after its key expires for example,
+   shows as `not connected (tailhop up)`. Run `tailhop up` to fix it.
+
+Joining a tailnet adds this machine to it as a node of its own, usually named
+after the machine with a `-1` suffix. `tailhop leave` signs that node out and
+deletes its saved state.
 
 ## How it works
 
@@ -61,35 +103,39 @@ tailhop exits with ssh's exit status.
   doesn't work, it uses `tailscale` from `PATH`. Either way, it confirms the
   binary works by running `version` first.
 - **Checking hosts.** It reads `tailscale status --json` once for the app, and
-  once for each extra daemon whose tailnet the app doesn't cover. Then it
-  checks whether each host is in that tailnet's list of online peers.
+  once for each other tailnet's daemon, restarting saved daemons that have
+  stopped. Then it checks whether each host is in that tailnet's list of
+  online peers. The same lists supply the autodetected hosts. Peers that
+  report iOS, Android or tvOS are dropped, and so is anything outside the
+  tailnet, such as Mullvad exit nodes. So are this machine's own nodes.
 - **Same tailnet.** It confirms that port 22 accepts a TCP connection within 5
   seconds, then runs `ssh user@host`.
-- **Other tailnet.** It starts
+- **Other tailnets.** Each runs
   `tailscaled --tun=userspace-networking --socket=… --state=…`, with its state,
   socket and log in `~/.tailscale-extra/<tailnet>/`. The daemon runs in its own
-  process group and keeps running after tailhop exits. If the daemon isn't
-  signed in yet, tailhop runs `tailscale up` against it so you can open the
-  login URL. It checks again that the host is online, then runs ssh with
+  process group and keeps running after tailhop exits. If it isn't signed in,
+  tailhop runs `tailscale up` against it so you can open the login URL.
+  `join` signs in from a temporary directory, then moves the daemon to the
+  directory named after the tailnet it joined. tailhop checks that the host
+  is online, then runs ssh with
   `-o ProxyCommand=<tailscale> --socket=<sock> nc %h %p`.
+- **Stopping a daemon.** `leave` sends TERM only to the process whose command
+  line has the daemon's own flags. The `tailscale nc` proxies of open ssh
+  sessions on that socket are left alone.
 - **When a check fails**, it says why: the host is offline, the port is
   closed, the daemon is signed in to the wrong tailnet, or the CLI is
   missing. Then it asks whether to try anyway. If ssh exits with status 255,
   tailhop notes that the connection or authentication failed, not the remote
   command.
 
-The extra daemon needs a standalone `tailscaled`, which Tailscale.app doesn't
+The extra daemons need a standalone `tailscaled`, which Tailscale.app doesn't
 ship. Install it with `brew install tailscale` or
 `go install tailscale.com/cmd/tailscaled@latest`, or set `TAILSCALED` to its
 path. tailhop also looks on `PATH`, in Homebrew's opt directories and in
 `~/go/bin`.
 
-If an extra daemon signs in to the wrong account, log it out and run tailhop
-again:
-
-```sh
-/Applications/Tailscale.app/Contents/MacOS/Tailscale --socket=$HOME/.tailscale-extra/<tailnet>/tailscaled.sock logout
-```
+If `tailhop up` signs a configured host's tailnet in to the wrong account, run
+`tailhop leave <tailnet>`, then `tailhop up` again.
 
 ## Develop
 
