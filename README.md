@@ -51,8 +51,8 @@ hosts = [
 ]
 ```
 
-Each entry is `[user@]machine.<tailnet>.ts.net`, the host's full MagicDNS
-name. tailhop reads the tailnet from the label just before `.ts.net`. Pinned
+Each entry is `[user@]machine.<tailnet>.ts.net[:port]`, the host's full
+MagicDNS name, with its ssh port if that isn't 22. tailhop reads the tailnet from the label just before `.ts.net`. Pinned
 hosts are always listed, even when they're offline. A pinned host that's
 offline while a machine of the same name is online on another tailnet, as
 after the machine moves tailnets, is marked `moved?` with that machine's
@@ -61,6 +61,8 @@ number, and connecting to it says which pin to change. List a host to:
 - set the user to log in as
 - keep it in a fixed position
 - reach it on another tailnet
+- reach a phone, which autodetect skips. On Android, Termux's `sshd` listens
+  on port 8022, so pin it as `phone.<tailnet>.ts.net:8022`.
 
 Add `autodetect = false` to list only the pinned hosts. See
 [`config.example.toml`](config.example.toml) for the other overrides: the
@@ -111,8 +113,9 @@ deletes its saved state.
   online peers. The same lists supply the autodetected hosts. Peers that
   report iOS, Android or tvOS are dropped, and so is anything outside the
   tailnet, such as Mullvad exit nodes. So are this machine's own nodes.
-- **Same tailnet.** It confirms that port 22 accepts a TCP connection within 5
-  seconds, then runs `ssh user@host`.
+- **Same tailnet.** It confirms that the host's ssh port (22 unless its pin
+  names one) accepts a TCP connection within 5 seconds, then runs
+  `ssh user@host`, with `-p <port>` for a pinned port.
 - **Other tailnets.** Each runs
   `tailscaled --tun=userspace-networking --socket=… --state=…`, with its state,
   socket and log in `~/.tailscale-extra/<tailnet>/`. The daemon runs in its own

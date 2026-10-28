@@ -13,6 +13,9 @@ use crate::tailscale::{normalize, tailnet_of};
 
 pub const EXAMPLE: &str = include_str!("../config.example.toml");
 
+/// The port a host takes ssh on unless its pin names another.
+pub const SSH_PORT: u16 = 22;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct File {
@@ -145,10 +148,12 @@ pub struct Host {
     /// The MagicDNS name, normalized.
     pub fqdn: String,
     pub tailnet: String,
+    /// The ssh port, when the pin names one.
+    pub port: Option<u16>,
 }
 
 impl Host {
-    /// Parses `[user@]machine.<tailnet>.ts.net`.
+    /// Parses `[user@]machine.<tailnet>.ts.net[:port]`.
     pub fn parse(spec: &str) -> Result<Host> {
         let spec = spec.trim();
         let (user, name) = match spec.split_once('@') {
@@ -158,15 +163,42 @@ impl Host {
         if user.is_some_and(str::is_empty) {
             bail!("{spec:?}: empty user before '@'");
         }
+        let (name, port) = match name.rsplit_once(':') {
+            Some((name, port)) => {
+                let port = port
+                    .parse::<u16>()
+                    .ok()
+                    .filter(|&p| p != 0)
+                    .with_context(|| {
+                        format!("{spec:?}: expected a port from 1 to 65535 after ':'")
+                    })?;
+                (name, Some(port))
+            }
+            None => (name, None),
+        };
         let fqdn = normalize(name);
         let tailnet = tailnet_of(&fqdn)
-            .with_context(|| format!("{spec:?}: expected [user@]machine.<tailnet>.ts.net"))?
+            .with_context(|| format!("{spec:?}: expected [user@]machine.<tailnet>.ts.net[:port]"))?
             .to_string();
         Ok(Host {
             user: user.map(str::to_string),
             fqdn,
             tailnet,
+            port,
         })
+    }
+
+    /// The port to check and dial.
+    pub fn port(&self) -> u16 {
+        self.port.unwrap_or(SSH_PORT)
+    }
+
+    /// The host as a config entry pins it: `[user@]fqdn[:port]`.
+    pub fn pin(&self) -> String {
+        match self.port {
+            Some(port) => format!("{}:{port}", self.target()),
+            None => self.target(),
+        }
     }
 
     /// What ssh is given: `user@fqdn`, or just `fqdn`.
@@ -279,6 +311,29 @@ mod tests {
         let h = Host::parse("box.tail1234ab.ts.net").unwrap();
         assert_eq!(h.target(), "box.tail1234ab.ts.net");
         assert_eq!(h.label(), "box");
+        assert_eq!(h.port(), 22);
+    }
+
+    #[test]
+    fn a_pin_can_name_the_ssh_port() {
+        let h = Host::parse("me@Phone.tail1234ab.ts.net.:8022").unwrap();
+        assert_eq!(h.target(), "me@phone.tail1234ab.ts.net");
+        assert_eq!(h.tailnet, "tail1234ab");
+        assert_eq!(h.port(), 8022);
+        assert_eq!(h.pin(), "me@phone.tail1234ab.ts.net:8022");
+        assert_eq!(
+            Host::parse("box.tail1234ab.ts.net").unwrap().pin(),
+            "box.tail1234ab.ts.net"
+        );
+
+        for bad in [
+            "box.tail1234ab.ts.net:",
+            "box.tail1234ab.ts.net:0",
+            "box.tail1234ab.ts.net:ssh",
+            "box.tail1234ab.ts.net:65536",
+        ] {
+            assert!(Host::parse(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

@@ -7,7 +7,8 @@
 # offer only the hosts listed below.
 # autodetect = true
 
-# Hosts to always offer, listed first, as [user@]machine.<tailnet>.ts.net.
+# Hosts to always offer, listed first, as [user@]machine.<tailnet>.ts.net,
+# plus :port when ssh isn't on 22 (Termux's sshd on Android uses 8022).
 # The tailnet is the label just before .ts.net. Listing a host autodetect
 # would find anyway sets the user to log in as. Hosts on another tailnet go
 # through an extra userspace tailscaled that tailhop starts on demand.

@@ -15,7 +15,6 @@ use crate::daemon;
 use crate::probe::{Probe, Reach};
 use crate::tailscale::{Tailscale, socket_flag};
 
-const SSH_PORT: u16 = 22;
 const PORT_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub fn connect(
@@ -31,13 +30,12 @@ pub fn connect(
 
     match reach {
         Reach::Online => {
-            println!("Checking SSH port on {fqdn}...");
-            if let Err(why) = tcp_reachable(fqdn, SSH_PORT, PORT_TIMEOUT) {
+            let port = host.port();
+            println!("Checking SSH port {port} on {fqdn}...");
+            if let Err(why) = tcp_reachable(fqdn, port, PORT_TIMEOUT) {
                 eprintln!(
                     "{}",
-                    color::red(format!(
-                        "Port {SSH_PORT} on {fqdn} is not reachable ({why})."
-                    ))
+                    color::red(format!("Port {port} on {fqdn} is not reachable ({why})."))
                 );
                 eprintln!("SSH may be disabled on the target, or a firewall is blocking it.");
                 if !confirm("Try ssh anyway?")? {
@@ -68,10 +66,12 @@ pub fn connect(
             match probe.online_elsewhere(host) {
                 Some(j) => {
                     let moved = &probe.hosts[j];
-                    let pin = match &host.user {
-                        Some(user) => format!("{user}@{}", moved.fqdn),
-                        None => moved.fqdn.clone(),
-                    };
+                    let pin = Host {
+                        fqdn: moved.fqdn.clone(),
+                        tailnet: moved.tailnet.clone(),
+                        ..host.clone()
+                    }
+                    .pin();
                     eprintln!(
                         "{} is online on tailnet {} instead, so it may have moved there. \
                          `tailhop {}` connects to that one. If it's the same machine, \
@@ -112,6 +112,9 @@ pub fn connect(
     if let Some(ts) = proxy_via {
         let sock = daemon::socket_path(&cfg.extra_dir, &host.tailnet);
         ssh.arg("-o").arg(proxy_command(ts.bin(), &sock));
+    }
+    if let Some(port) = host.port {
+        ssh.arg("-p").arg(port.to_string());
     }
     let status = ssh
         .arg(host.target())
