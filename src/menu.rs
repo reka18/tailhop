@@ -9,17 +9,17 @@ use crossterm::{execute, queue};
 
 use crate::color;
 use crate::config::Host;
-use crate::probe::Reach;
 
 /// Up/Down (or k/j) to move, 1-9 to jump, Enter to pick, q/Esc/Ctrl-C to quit.
-/// Returns the picked index, or `None` if the user quit.
-pub fn select(hosts: &[Host], reach: &[Reach]) -> io::Result<Option<usize>> {
+/// `tags` holds each host's status. Returns the picked index, or `None` if
+/// the user quit.
+pub fn select(hosts: &[Host], tags: &[String]) -> io::Result<Option<usize>> {
     let mut out = io::stdout();
     let _raw = RawMode::enable(&mut out)?;
     let count = hosts.len();
     let mut selected = 0;
 
-    draw(&mut out, hosts, reach, selected)?;
+    draw(&mut out, hosts, tags, selected)?;
     loop {
         let Event::Key(key) = event::read()? else {
             continue;
@@ -42,13 +42,13 @@ pub fn select(hosts: &[Host], reach: &[Reach]) -> io::Result<Option<usize>> {
             _ => continue,
         }
         queue!(out, cursor::MoveUp(count as u16))?;
-        draw(&mut out, hosts, reach, selected)?;
+        draw(&mut out, hosts, tags, selected)?;
     }
 }
 
-fn draw(out: &mut impl Write, hosts: &[Host], reach: &[Reach], selected: usize) -> io::Result<()> {
+fn draw(out: &mut impl Write, hosts: &[Host], tags: &[String], selected: usize) -> io::Result<()> {
     let width = hosts.iter().map(|h| h.label().len()).max().unwrap_or(0);
-    for (i, (host, reach)) in hosts.iter().zip(reach).enumerate() {
+    for (i, (host, tag)) in hosts.iter().zip(tags).enumerate() {
         let line = format!("{}. ssh {:<width$}", i + 1, host.label());
         let line = if i == selected {
             color::reverse(format!("> {line}"))
@@ -57,7 +57,7 @@ fn draw(out: &mut impl Write, hosts: &[Host], reach: &[Reach], selected: usize) 
         };
         queue!(out, terminal::Clear(ClearType::UntilNewLine))?;
         // Raw mode: a bare \n wouldn't return to column 0.
-        write!(out, "{line}  {}\r\n", reach.tag(&host.tailnet))?;
+        write!(out, "{line}  {tag}\r\n")?;
     }
     out.flush()
 }

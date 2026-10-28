@@ -172,6 +172,35 @@ impl Probe {
             reach,
         }
     }
+
+    /// Another host with `host`'s machine name that's online on a different
+    /// tailnet, as when a pinned machine has since moved tailnets. Only
+    /// pinned hosts can be offline, since autodetect finds online ones.
+    pub fn online_elsewhere(&self, host: &Host) -> Option<usize> {
+        self.hosts.iter().zip(&self.reach).position(|(h, reach)| {
+            h.machine() == host.machine()
+                && h.tailnet != host.tailnet
+                && matches!(reach, Reach::Online | Reach::ExtraReady)
+        })
+    }
+
+    /// How host `i` is shown in the menu and `--list`.
+    pub fn tag(&self, i: usize) -> String {
+        let (host, reach) = (&self.hosts[i], self.reach[i]);
+        let tag = reach.tag(&host.tailnet);
+        match self.online_elsewhere(host) {
+            Some(j) if matches!(reach, Reach::Offline { .. }) => format!(
+                "{tag} {}",
+                color::yellow(format!(
+                    "(moved? {} is online on {} as {})",
+                    host.machine(),
+                    self.hosts[j].tailnet,
+                    j + 1
+                ))
+            ),
+            _ => tag,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -358,6 +387,43 @@ mod tests {
             &["box.tail5678cd.ts.net"],
         );
         assert_eq!(classify(&host, Some(&app), Some(&extra)), Reach::ExtraStart);
+    }
+
+    #[test]
+    fn an_offline_pin_points_to_its_machine_on_another_tailnet() {
+        let hosts = vec![
+            Host::parse("me@desk.tailold.ts.net").unwrap(),
+            Host::parse("me@server.tailold.ts.net").unwrap(),
+            Host::parse("desk.tailnew.ts.net").unwrap(),
+        ];
+        let probe = Probe {
+            ts: None,
+            primary: None,
+            extras: Vec::new(),
+            hosts,
+            reach: vec![
+                Reach::Offline { via_extra: true },
+                Reach::Offline { via_extra: true },
+                Reach::Online,
+            ],
+        };
+        assert_eq!(probe.online_elsewhere(&probe.hosts[0]), Some(2));
+        assert!(
+            probe
+                .tag(0)
+                .contains("moved? desk is online on tailnew as 3")
+        );
+        // Nothing else has its name, and an online host isn't flagged.
+        assert_eq!(probe.online_elsewhere(&probe.hosts[1]), None);
+        assert!(!probe.tag(1).contains("moved?"));
+        assert!(!probe.tag(2).contains("moved?"));
+
+        // Offline on both tailnets: nothing to point to.
+        let probe = Probe {
+            reach: vec![Reach::Offline { via_extra: true }; 3],
+            ..probe
+        };
+        assert_eq!(probe.online_elsewhere(&probe.hosts[0]), None);
     }
 
     #[test]

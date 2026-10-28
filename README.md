@@ -53,7 +53,10 @@ hosts = [
 
 Each entry is `[user@]machine.<tailnet>.ts.net`, the host's full MagicDNS
 name. tailhop reads the tailnet from the label just before `.ts.net`. Pinned
-hosts are always listed, even when they're offline. List a host to:
+hosts are always listed, even when they're offline. A pinned host that's
+offline while a machine of the same name is online on another tailnet, as
+after the machine moves tailnets, is marked `moved?` with that machine's
+number, and connecting to it says which pin to change. List a host to:
 
 - set the user to log in as
 - keep it in a fixed position

@@ -65,10 +65,28 @@ pub fn connect(
                 "{}",
                 color::red(format!("Cannot connect to {fqdn}: offline"))
             );
-            eprintln!(
-                "It is on the right tailnet but not currently online. \
-                 Check that the machine is powered on and tailscaled is running."
-            );
+            match probe.online_elsewhere(host) {
+                Some(j) => {
+                    let moved = &probe.hosts[j];
+                    let pin = match &host.user {
+                        Some(user) => format!("{user}@{}", moved.fqdn),
+                        None => moved.fqdn.clone(),
+                    };
+                    eprintln!(
+                        "{} is online on tailnet {} instead, so it may have moved there. \
+                         `tailhop {}` connects to that one. If it's the same machine, \
+                         pin it as {pin} in {}.",
+                        host.machine(),
+                        moved.tailnet,
+                        j + 1,
+                        cfg.path.display()
+                    );
+                }
+                None => eprintln!(
+                    "It is on the right tailnet but not currently online. \
+                     Check that the machine is powered on and tailscaled is running."
+                ),
+            }
             if !confirm("Try anyway?")? {
                 return Ok(ExitCode::FAILURE);
             }

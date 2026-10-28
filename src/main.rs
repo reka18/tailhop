@@ -122,13 +122,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             .map(|h| h.label().len())
             .max()
             .unwrap_or(0);
-        for (i, (host, reach)) in probe.hosts.iter().zip(&probe.reach).enumerate() {
-            println!(
-                "{:>2}. {:<width$}  {}",
-                i + 1,
-                host.label(),
-                reach.tag(&host.tailnet)
-            );
+        for (i, host) in probe.hosts.iter().enumerate() {
+            println!("{:>2}. {:<width$}  {}", i + 1, host.label(), probe.tag(i));
         }
         return Ok(ExitCode::SUCCESS);
     }
@@ -141,7 +136,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             }
             println!("Select a machine (arrows + Enter, q to quit):");
             println!("{}", tailnets_line(&probe));
-            let Some(i) = menu::select(&probe.hosts, &probe.reach)? else {
+            let tags: Vec<String> = (0..probe.hosts.len()).map(|i| probe.tag(i)).collect();
+            let Some(i) = menu::select(&probe.hosts, &tags)? else {
                 return Ok(ExitCode::SUCCESS);
             };
             println!();
