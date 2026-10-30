@@ -1,13 +1,23 @@
 //! Working out which hosts to offer and how each can be reached, before
 //! anything is dialed.
 
+use std::thread;
+use std::time::Duration;
+
 use crate::color;
 use crate::config::{Config, Host};
+use crate::connect;
 use crate::daemon;
 use crate::tailscale::{Status, Tailscale};
 
-/// Peers on these platforms don't run an ssh server, so autodetect skips them.
+/// Peers on these platforms don't usually run an ssh server, so autodetect
+/// skips them. Android phones running Termux's are found by `phones`.
 const NO_SSH_OS: &[&str] = &["iOS", "android", "tvOS"];
+/// Termux's sshd, the usual ssh server on Android, where apps can't listen
+/// on 22.
+pub const TERMUX_PORT: u16 = 8022;
+/// How long a phone gets to answer on that port, when looking for them.
+const PHONE_TIMEOUT: Duration = Duration::from_millis(800);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reach {
@@ -20,6 +30,9 @@ pub enum Reach {
     /// On a tailnet we're connected to, but not online. `via_extra` says
     /// whether that tailnet is the extra daemon's rather than the app's.
     Offline { via_extra: bool },
+    /// Signed in, but with no relay, so nothing can reach it yet: its
+    /// tunnel never came up. `via_extra` as for `Offline`.
+    NoRoute { via_extra: bool },
     /// No working tailscale CLI, so nothing could be checked.
     NoCli,
 }
@@ -32,6 +45,9 @@ impl Reach {
             Reach::ExtraReady => color::green(format!("online (via {tailnet})")),
             Reach::ExtraStart => color::yellow(format!("{tailnet} not connected (tailhop up)")),
             Reach::Offline { .. } => color::red("offline"),
+            Reach::NoRoute { .. } => {
+                color::yellow("signed in, but not connected (check its Tailscale)")
+            }
             Reach::NoCli => color::red("tailscale CLI not working"),
         }
     }
@@ -42,7 +58,9 @@ impl Reach {
 pub fn classify(host: &Host, primary: Option<&Status>, extra: Option<&Status>) -> Reach {
     let on_tailnet = |s: &&Status| s.running() && s.tailnet() == Some(host.tailnet.as_str());
     if let Some(primary) = primary.filter(on_tailnet) {
-        return if primary.is_online(&host.fqdn) {
+        return if primary.is_unrouted(&host.fqdn) {
+            Reach::NoRoute { via_extra: false }
+        } else if primary.is_online(&host.fqdn) {
             Reach::Online
         } else {
             Reach::Offline { via_extra: false }
@@ -50,6 +68,7 @@ pub fn classify(host: &Host, primary: Option<&Status>, extra: Option<&Status>) -
     }
     // A different tailnet, or the app is stopped: go through the extra daemon.
     match extra.filter(on_tailnet) {
+        Some(extra) if extra.is_unrouted(&host.fqdn) => Reach::NoRoute { via_extra: true },
         Some(extra) if extra.is_online(&host.fqdn) => Reach::ExtraReady,
         Some(_) => Reach::Offline { via_extra: true },
         None => Reach::ExtraStart,
@@ -73,6 +92,46 @@ pub fn discover(status: &Status) -> Vec<Host> {
         .collect();
     found.sort_by(|a, b| a.fqdn.cmp(&b.fqdn));
     found
+}
+
+/// The Android phones online and reachable on `status`'s tailnet, as hosts
+/// on Termux's port. Autodetect offers only the ones that answer there.
+pub fn phones(status: &Status) -> Vec<Host> {
+    let Some(tailnet) = status.running_tailnet() else {
+        return Vec::new();
+    };
+    let mut found: Vec<Host> = status
+        .online
+        .iter()
+        .filter(|p| p.routed && p.os.eq_ignore_ascii_case("android"))
+        .filter_map(|p| Host::parse(&p.name).ok())
+        .filter(|h| h.tailnet == tailnet)
+        .map(|h| Host {
+            port: Some(TERMUX_PORT),
+            ..h
+        })
+        .collect();
+    found.sort_by(|a, b| a.fqdn.cmp(&b.fqdn));
+    found
+}
+
+/// The hosts that accept a connection on their ssh port in time, all
+/// checked at once.
+fn answering(hosts: Vec<Host>) -> Vec<Host> {
+    let checks: Vec<_> = hosts
+        .into_iter()
+        .map(|h| {
+            thread::spawn(move || {
+                connect::tcp_reachable(&h.fqdn, h.port(), PHONE_TIMEOUT)
+                    .is_ok()
+                    .then_some(h)
+            })
+        })
+        .collect();
+    checks
+        .into_iter()
+        .filter_map(|c| c.join().ok().flatten())
+        .collect()
 }
 
 /// Everything discovered on the app's tailnet, then on each extra tailnet in
@@ -148,7 +207,18 @@ impl Probe {
             let stale_daemon = app_tailnet
                 .and_then(|t| ts.status(Some(&daemon::socket_path(&cfg.extra_dir, t))))
                 .map(|s| s.self_name);
-            discover_all(primary.as_ref(), &extras, stale_daemon.as_slice())
+            let mut found = discover_all(primary.as_ref(), &extras, stale_daemon.as_slice());
+            // Phones only on the app's tailnet, where they can be dialed
+            // directly. A pinned one is checked when it's picked instead.
+            let unpinned = primary
+                .as_ref()
+                .map(phones)
+                .unwrap_or_default()
+                .into_iter()
+                .filter(|h| !cfg.hosts.iter().any(|c| c.fqdn == h.fqdn))
+                .collect();
+            found.extend(answering(unpinned));
+            found
         } else {
             Vec::new()
         };
@@ -222,6 +292,7 @@ mod tests {
                 .map(|(name, os)| Peer {
                     name: name.to_string(),
                     os: os.to_string(),
+                    routed: true,
                 })
                 .collect(),
         }
@@ -424,6 +495,76 @@ mod tests {
             ..probe
         };
         assert_eq!(probe.online_elsewhere(&probe.hosts[0]), None);
+    }
+
+    #[test]
+    fn a_peer_with_no_relay_is_signed_in_but_not_connected() {
+        let host = Host::parse("me@phone.tail1234ab.ts.net").unwrap();
+        let mut app = status(
+            "Running",
+            "mac.tail1234ab.ts.net",
+            &["phone.tail1234ab.ts.net"],
+        );
+        app.online[0].routed = false;
+        assert_eq!(
+            classify(&host, Some(&app), None),
+            Reach::NoRoute { via_extra: false }
+        );
+        let other = Host::parse("me@phone.tail5678cd.ts.net").unwrap();
+        let mut extra = status(
+            "Running",
+            "mac-1.tail5678cd.ts.net",
+            &["phone.tail5678cd.ts.net"],
+        );
+        extra.online[0].routed = false;
+        assert_eq!(
+            classify(&other, Some(&app), Some(&extra)),
+            Reach::NoRoute { via_extra: true }
+        );
+        assert!(
+            Reach::NoRoute { via_extra: false }
+                .tag("x")
+                .contains("not connected")
+        );
+    }
+
+    #[test]
+    fn phones_are_offered_on_termuxs_port() {
+        let mut app = status_with_os(
+            "Running",
+            "mac.tail1234ab.ts.net",
+            &[
+                ("pixel.tail1234ab.ts.net", "android"),
+                ("stuck.tail1234ab.ts.net", "android"),
+                ("iphone.tail1234ab.ts.net", "iOS"),
+                ("server.tail1234ab.ts.net", "linux"),
+            ],
+        );
+        app.online[1].routed = false;
+        let found = phones(&app);
+        assert_eq!(targets(&found), ["pixel.tail1234ab.ts.net"]);
+        assert_eq!(found[0].port(), TERMUX_PORT);
+        assert!(phones(&status("Stopped", "mac.tail1234ab.ts.net", &[])).is_empty());
+    }
+
+    #[test]
+    fn only_hosts_that_answer_are_kept() {
+        use std::net::TcpListener;
+        let at = |port: u16| Host {
+            user: None,
+            fqdn: "127.0.0.1".into(),
+            tailnet: "t".into(),
+            port: Some(port),
+        };
+        let open = TcpListener::bind("127.0.0.1:0").unwrap();
+        let open_port = open.local_addr().unwrap().port();
+        // A port that was just let go, so nothing listens on it.
+        let closed = TcpListener::bind("127.0.0.1:0").unwrap();
+        let closed_port = closed.local_addr().unwrap().port();
+        drop(closed);
+        let kept = answering(vec![at(open_port), at(closed_port)]);
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].port(), open_port);
     }
 
     #[test]

@@ -94,6 +94,23 @@ pub fn connect(
                 proxy_via = probe.ts.as_ref();
             }
         }
+        Reach::NoRoute { via_extra } => {
+            eprintln!(
+                "{}",
+                color::red(format!("Cannot connect to {fqdn}: not connected"))
+            );
+            eprintln!(
+                "It's signed in to Tailscale, but its tunnel hasn't come up, so nothing can \
+                 reach it yet. On a phone, open the Tailscale app and check that it says \
+                 Connected, and that no other VPN app is on."
+            );
+            if !confirm("Try anyway?")? {
+                return Ok(ExitCode::FAILURE);
+            }
+            if via_extra {
+                proxy_via = probe.ts.as_ref();
+            }
+        }
         Reach::NoCli => {
             eprintln!(
                 "{}",
@@ -148,7 +165,7 @@ pub fn connect(
 }
 
 /// Like `nc -z -G 5 host port`: can a TCP connection be opened in time?
-fn tcp_reachable(host: &str, port: u16, timeout: Duration) -> Result<(), String> {
+pub fn tcp_reachable(host: &str, port: u16, timeout: Duration) -> Result<(), String> {
     let addrs = (host, port)
         .to_socket_addrs()
         .map_err(|e| format!("cannot resolve: {e}"))?;

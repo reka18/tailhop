@@ -31,7 +31,12 @@ Or, from a clone, `cargo install --path .`.
 You don't need a config to get started. tailhop lists every machine that's
 online on the tailnet the Tailscale app is connected to, and on every tailnet
 you've joined (see [Multiple tailnets](#multiple-tailnets)). It skips phones,
-tablets and the machine you're on.
+tablets and the machine you're on, except Android phones on the Tailscale
+app's tailnet that answer on port 8022, where Termux's `sshd` listens.
+
+A machine that's signed in to Tailscale but can't be reached shows as
+`signed in, but not connected`. That's usually a phone whose Tailscale
+app is signed in but whose VPN isn't on.
 
 **Login users.** The first time you connect to a machine with no known
 username, tailhop asks which one to log in as. Your local username is the
@@ -61,8 +66,8 @@ number, and connecting to it says which pin to change. List a host to:
 - set the user to log in as
 - keep it in a fixed position
 - reach it on another tailnet
-- reach a phone, which autodetect skips. On Android, Termux's `sshd` listens
-  on port 8022, so pin it as `phone.<tailnet>.ts.net:8022`.
+- list a phone even while its `sshd` isn't running. On Android, Termux's
+  listens on port 8022, so pin it as `phone.<tailnet>.ts.net:8022`.
 
 Add `autodetect = false` to list only the pinned hosts. See
 [`config.example.toml`](config.example.toml) for the other overrides: the

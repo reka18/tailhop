@@ -115,6 +115,10 @@ pub struct Peer {
     pub name: String,
     /// As Tailscale reports it: `linux`, `macOS`, `windows`, `iOS`, ...
     pub os: String,
+    /// It has a home relay, so it can be reached. A node that's signed in
+    /// but whose tunnel never came up, as on a phone with its VPN off, has
+    /// none.
+    pub routed: bool,
 }
 
 impl Status {
@@ -136,6 +140,8 @@ impl Status {
             online: bool,
             #[serde(rename = "OS", default)]
             os: String,
+            #[serde(rename = "Relay", default)]
+            relay: String,
         }
 
         let raw: Raw = serde_json::from_slice(json)?;
@@ -153,6 +159,7 @@ impl Status {
                 .map(|p| Peer {
                     name: normalize(&p.dns_name),
                     os: p.os,
+                    routed: !p.relay.is_empty(),
                 })
                 .collect(),
         })
@@ -174,6 +181,12 @@ impl Status {
     /// Whether `fqdn` (already normalized) is this node or an online peer.
     pub fn is_online(&self, fqdn: &str) -> bool {
         self.self_name == fqdn || self.online.iter().any(|p| p.name == fqdn)
+    }
+
+    /// Whether `fqdn` is an online peer that can't be reached yet: signed
+    /// in, with no relay.
+    pub fn is_unrouted(&self, fqdn: &str) -> bool {
+        self.online.iter().any(|p| p.name == fqdn && !p.routed)
     }
 }
 
@@ -208,22 +221,35 @@ mod tests {
             "BackendState": "Running",
             "Self": {"DNSName": "Mac.tail1234ab.ts.net.", "Online": true},
             "Peer": {
-                "nodekey:a": {"DNSName": "server.tail1234ab.ts.net.", "Online": true, "OS": "linux"},
-                "nodekey:b": {"DNSName": "laptop.tail1234ab.ts.net.", "Online": false, "OS": "linux"}
+                "nodekey:a": {"DNSName": "server.tail1234ab.ts.net.", "Online": true, "OS": "linux", "Relay": "den"},
+                "nodekey:b": {"DNSName": "laptop.tail1234ab.ts.net.", "Online": false, "OS": "linux", "Relay": "den"},
+                "nodekey:c": {"DNSName": "phone.tail1234ab.ts.net.", "Online": true, "OS": "android", "Relay": ""}
             }
         }"#;
         let status = Status::parse(json).unwrap();
         assert!(status.running());
         assert_eq!(status.self_name, "mac.tail1234ab.ts.net");
         assert_eq!(status.tailnet(), Some("tail1234ab"));
+        let mut online = status.online.clone();
+        online.sort_by(|a, b| a.name.cmp(&b.name));
         assert_eq!(
-            status.online,
-            [Peer {
-                name: "server.tail1234ab.ts.net".into(),
-                os: "linux".into()
-            }]
+            online,
+            [
+                Peer {
+                    name: "phone.tail1234ab.ts.net".into(),
+                    os: "android".into(),
+                    routed: false,
+                },
+                Peer {
+                    name: "server.tail1234ab.ts.net".into(),
+                    os: "linux".into(),
+                    routed: true,
+                }
+            ]
         );
         assert!(status.is_online("server.tail1234ab.ts.net"));
+        assert!(status.is_unrouted("phone.tail1234ab.ts.net"));
+        assert!(!status.is_unrouted("server.tail1234ab.ts.net"));
         assert!(status.is_online("mac.tail1234ab.ts.net"));
         assert!(!status.is_online("laptop.tail1234ab.ts.net"));
     }
