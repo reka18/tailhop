@@ -1,11 +1,12 @@
 name: CI
 
-# Runs on the org's self-hosted runner, never GitHub's.
+# Runs on a self-hosted runner, never GitHub's. Only pushes to main run it:
+# the repository is public, and a pull request from a fork must never run
+# code on that machine.
 
 on:
   push:
     branches: [main]
-  pull_request:
   workflow_dispatch:
 
 concurrency:
