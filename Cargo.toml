@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
 description = "Pick a machine on your tailnets and ssh into it, with preflight checks"
-repository = "https://github.com/Skeptic-Dog-Software/tailhop"
+repository = "https://github.com/reka18/tailhop"
 publish = false
 
 [dependencies]

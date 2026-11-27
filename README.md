@@ -21,7 +21,7 @@ tailnet's daemon. Either way you just pick the machine.
 ## Install
 
 ```sh
-cargo install --git ssh://git@github.com/Skeptic-Dog-Software/tailhop
+cargo install --git https://github.com/reka18/tailhop
 ```
 
 Or, from a clone, `cargo install --path .`.
