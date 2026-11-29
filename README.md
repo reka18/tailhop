@@ -156,6 +156,10 @@ cargo clippy --all-targets -- -D warnings
 cargo fmt --check
 ```
 
+CI runs these on pushes to `main` only, never on pull requests, so run them
+before opening one. Why tailhop is built the way it is, decision by decision,
+is in [DECISIONLOG.md](DECISIONLOG.md).
+
 ## License
 
 Licensed under either of
