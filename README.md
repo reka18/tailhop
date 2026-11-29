@@ -3,6 +3,11 @@
 Pick a machine on your tailnets and ssh into it. Before dialing, tailhop checks
 whether each host can be reached and explains why when it can't.
 
+**tailhop needs [Tailscale](https://tailscale.com).** It's a front end for
+ssh over your tailnets: every machine it lists comes from Tailscale, and
+every connection goes over Tailscale. Without Tailscale installed and signed
+in, it has nothing to list and nothing to connect through.
+
 ```
 $ tailhop
 Select a machine (arrows + Enter, q to quit):
@@ -20,7 +25,8 @@ tailnet's daemon. Either way you just pick the machine.
 
 ## Install
 
-With [Homebrew](https://brew.sh), on macOS or Linux:
+First install [Tailscale](https://tailscale.com/download) and sign in to a
+tailnet. Then, with [Homebrew](https://brew.sh), on macOS or Linux:
 
 ```sh
 brew install reka18/tap/tailhop
