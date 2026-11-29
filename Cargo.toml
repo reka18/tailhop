@@ -19,3 +19,22 @@ toml = "1.1.8"
 [dev-dependencies]
 tempfile = "3"
 sha2 = "0.11.1"
+
+# The .deb packages for the apt repository (scripts/update-apt.sh), built
+# from the released static Linux binaries.
+[package.metadata.deb]
+maintainer = "reka18 <reka18@users.noreply.github.com>"
+copyright = "2026 Skeptic Dog Software, Ltd. Co."
+section = "net"
+depends = ""
+suggests = "tailscale"
+extended-description = """\
+Pick a machine on your tailnets and ssh into it. Before dialing, tailhop \
+checks whether each host can be reached and explains why when it can't. \
+It needs Tailscale installed and signed in."""
+assets = [
+    ["target/release/tailhop", "usr/bin/", "755"],
+    ["README.md", "usr/share/doc/tailhop/", "644"],
+    ["DECISIONLOG.md", "usr/share/doc/tailhop/", "644"],
+    ["config.example.toml", "usr/share/doc/tailhop/", "644"],
+]
