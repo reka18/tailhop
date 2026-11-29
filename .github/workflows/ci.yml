@@ -1,12 +1,14 @@
 name: CI
 
-# Runs on a self-hosted runner, never GitHub's. Only pushes to main run it:
-# the repository is public, and a pull request from a fork must never run
-# code on that machine.
+# Runs on GitHub's hosted runners, on Linux and macOS, the two platforms
+# tailhop ships binaries for. The repository is public, so it runs on pull
+# requests too, forks included: a fork's code runs on GitHub's machines,
+# never on the maintainer's.
 
 on:
   push:
     branches: [main]
+  pull_request:
   workflow_dispatch:
 
 concurrency:
@@ -15,7 +17,11 @@ concurrency:
 
 jobs:
   check:
-    runs-on: self-hosted
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable

@@ -31,6 +31,22 @@ what was decided, why, and what it costs or rules out.
   the crate, so the crate's own `cargo test` runs only the unit tests.
   Each release has one more manual step.
 
+## 2026-11-29: CI on GitHub's runners, and on pull requests
+
+- **Decision:** the CI workflow runs on GitHub-hosted runners, on
+  `ubuntu-latest` and `macos-latest`, for every pull request, every push
+  to `main`, and by hand. It supersedes 2026-10-28, "CI on a self-hosted
+  runner", and the CI half of 2026-11-26.
+- **Why:**
+  - The maintainer's rule: public repositories get GitHub's managed
+    runners, and only private ones get self-hosted runners.
+  - A fork's pull request now runs on GitHub's machines, never on the
+    maintainer's, so pull requests can be tested before they're merged.
+  - tailhop ships macOS and Linux binaries, so both are checked.
+- **Cost:** runs depend on GitHub's runner queue and minutes. Releases are
+  still built and signed locally (2026-11-28), so no secret is given to
+  CI.
+
 ## 2026-11-29: apt packages are uploaded, not committed, and checked first
 
 - **Decision:** the apt repository keeps its packages as assets of a
@@ -129,6 +145,8 @@ what was decided, why, and what it costs or rules out.
 
 ## 2026-11-26: MIT OR Apache-2.0, and CI only on pushes to main
 
+- **Superseded** for CI by 2026-11-29, "CI on GitHub's runners, and on pull
+  requests". The license still stands.
 - **Decision:**
   - dual-licensed MIT OR Apache-2.0, with `LICENSE-MIT` and
     `LICENSE-APACHE`, the same as tailbus;
@@ -177,6 +195,8 @@ what was decided, why, and what it costs or rules out.
 
 ## 2026-10-28: CI on a self-hosted runner
 
+- **Superseded** by 2026-11-29, "CI on GitHub's runners, and on pull
+  requests".
 - **Decision:** the CI workflow runs on `runs-on: self-hosted`, never on
   GitHub-hosted runners.
 - **Why:** the maintainer runs all CI on their own machines.
