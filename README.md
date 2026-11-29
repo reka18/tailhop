@@ -20,11 +20,27 @@ tailnet's daemon. Either way you just pick the machine.
 
 ## Install
 
+With [Homebrew](https://brew.sh), on macOS or Linux:
+
+```sh
+brew install reka18/tap/tailhop
+```
+
+Upgrade with `brew upgrade tailhop`. The macOS binaries are signed with a
+Developer ID and notarized, the Linux ones are static, and every release's
+checksums are signed ([RELEASING.md](RELEASING.md), "Checking a download").
+
+To reach tailnets other than the one the Tailscale app is signed in to,
+tailhop also needs a standalone `tailscaled` (see [How it works](#how-it-works)):
+`brew install tailscale`.
+
+Or build it from source with Rust 1.85 or later:
+
 ```sh
 cargo install --git https://github.com/reka18/tailhop
 ```
 
-Or, from a clone, `cargo install --path .`.
+From a clone, `cargo install --path .`.
 
 ## Configure
 
@@ -158,7 +174,8 @@ cargo fmt --check
 
 CI runs these on pushes to `main` only, never on pull requests, so run them
 before opening one. Why tailhop is built the way it is, decision by decision,
-is in [DECISIONLOG.md](DECISIONLOG.md).
+is in [DECISIONLOG.md](DECISIONLOG.md), and how a release is built and signed
+is in [RELEASING.md](RELEASING.md).
 
 ## License
 
