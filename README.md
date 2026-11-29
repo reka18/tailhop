@@ -53,10 +53,19 @@ tailhop also needs a standalone `tailscaled` (see [How it works](#how-it-works))
 `brew install tailscale`. On Linux, Tailscale's own package already
 includes `tailscaled`.
 
-Or build it from source with Rust 1.85 or later:
+Or, with Rust 1.85 or later, build it from source from
+[crates.io](https://crates.io/crates/tailhop). This compiles the released
+source on your machine, so you get an unsigned binary of your own build, not
+the signed release binaries. Upgrade by running it again:
 
 ```sh
-cargo install --git https://github.com/reka18/tailhop
+cargo install --locked tailhop
+```
+
+To build `main` instead of the latest release:
+
+```sh
+cargo install --locked --git https://github.com/reka18/tailhop
 ```
 
 From a clone, `cargo install --path .`.
