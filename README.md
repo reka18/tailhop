@@ -42,8 +42,8 @@ install, and upgrade with `sudo apt upgrade`:
 
 ```sh
 sudo install -d -m 755 /etc/apt/keyrings
-sudo curl -fsSL https://reka18.github.io/apt/reka18-apt.asc -o /etc/apt/keyrings/reka18-apt.asc
-echo "deb [signed-by=/etc/apt/keyrings/reka18-apt.asc] https://reka18.github.io/apt stable main" \
+sudo curl -fsSL https://raw.githubusercontent.com/reka18/apt/main/reka18-apt.asc -o /etc/apt/keyrings/reka18-apt.asc
+echo "deb [signed-by=/etc/apt/keyrings/reka18-apt.asc] https://github.com/reka18/apt/releases/download/stable ./" \
   | sudo tee /etc/apt/sources.list.d/reka18.list
 sudo apt update && sudo apt install tailhop
 ```
