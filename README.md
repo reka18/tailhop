@@ -36,9 +36,22 @@ Upgrade with `brew upgrade tailhop`. The macOS binaries are signed with a
 Developer ID and notarized, the Linux ones are static, and every release's
 checksums are signed ([RELEASING.md](RELEASING.md), "Checking a download").
 
+On Debian or Ubuntu, tailhop is also in reka18's
+[apt repository](https://github.com/reka18/apt). Set it up once, then
+install, and upgrade with `sudo apt upgrade`:
+
+```sh
+sudo install -d -m 755 /etc/apt/keyrings
+sudo curl -fsSL https://reka18.github.io/apt/reka18-apt.asc -o /etc/apt/keyrings/reka18-apt.asc
+echo "deb [signed-by=/etc/apt/keyrings/reka18-apt.asc] https://reka18.github.io/apt stable main" \
+  | sudo tee /etc/apt/sources.list.d/reka18.list
+sudo apt update && sudo apt install tailhop
+```
+
 To reach tailnets other than the one the Tailscale app is signed in to,
 tailhop also needs a standalone `tailscaled` (see [How it works](#how-it-works)):
-`brew install tailscale`.
+`brew install tailscale`. On Linux, Tailscale's own package already
+includes `tailscaled`.
 
 Or build it from source with Rust 1.85 or later:
 

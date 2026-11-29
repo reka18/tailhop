@@ -9,6 +9,28 @@ Newest first. Add an entry whenever a choice is made that a reader might
 later ask about, in the same pull request that makes it. Each entry says
 what was decided, why, and what it costs or rules out.
 
+## 2026-11-29: Debian and Ubuntu install with apt, from reka18's repository
+
+- **Decision:** each release's two static Linux binaries are also packaged
+  as `.deb` files (amd64 and arm64) and added to
+  [reka18/apt](https://github.com/reka18/apt), a signed apt repository on
+  GitHub Pages, by `scripts/ship-release.sh` after the Homebrew tap.
+- **Why:** Homebrew is rarely used on Ubuntu, and apt is how Debian and
+  Ubuntu users expect to install and upgrade. The repository's own
+  decision log says why it's on GitHub Pages with its own OpenPGP key.
+- **Only the released binaries.** `scripts/update-apt.sh` packages the
+  published release's Linux tarballs, after checking `SHA256SUMS`'s
+  minisign signature and each tarball's checksum, and checks that each
+  package holds exactly the released binary. A package is never a second
+  build, and it can be made on any Mac, not only the one that built the
+  release.
+- **Nothing else installed.** The package installs `/usr/bin/tailhop` and
+  its docs only, with no dependencies. It suggests `tailscale`, which tailhop
+  needs but which comes from Tailscale's own apt repository.
+- **Cost:** releasing needs `cargo-deb`, `gpg` and the apt key's
+  passphrase, and 0.1.0 predates the package metadata, so it was
+  packaged by hand the same way.
+
 ## 2026-11-28: Releases are prebuilt, signed, and installed with Homebrew
 
 - **Decision:** a release is four prebuilt binaries: macOS on Apple Silicon
