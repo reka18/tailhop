@@ -9,6 +9,39 @@ Newest first. Add an entry whenever a choice is made that a reader might
 later ask about, in the same pull request that makes it. Each entry says
 what was decided, why, and what it costs or rules out.
 
+## 2026-11-28: Releases are prebuilt, signed, and installed with Homebrew
+
+- **Decision:** a release is four prebuilt binaries: macOS on Apple Silicon
+  and on Intel, and static musl Linux builds for arm64 and x86_64. They are
+  built and signed on the maintainer's own Macs with `scripts/release.sh`
+  and `scripts/ship-release.sh`, and installed with
+  `brew install reka18/tap/tailhop`. `cargo install --git` still works. The
+  whole process is in [RELEASING.md](RELEASING.md).
+- **Why:**
+  - Installing from source needs a Rust toolchain and a compile on every
+    machine, and a glibc build from one Linux distribution can fail on an
+    older one. Static musl binaries run on any Linux.
+  - Homebrew covers macOS and Linux with one formula and one upgrade
+    command.
+- **The pattern is tailbus's and CodeSmith's, on purpose.** The scripts,
+  formula template and tests are copied from tailbus, which copied them
+  from CodeSmith, so all three release the same way: the macOS binaries
+  are signed with the Developer ID and notarized, `SHA256SUMS` is signed
+  with minisign, drafts stay drafts until both signatures are on them, and
+  the tap's formula is updated by a signed commit. tailhop has no
+  self-upgrade command and no `install.sh`, so Homebrew checks the sha256
+  values copied from the signed `SHA256SUMS`, and anyone can check the
+  signature by hand (RELEASING.md, "Checking a download").
+- **Its own minisign key** (`~/.minisign/tailhop.key`), so each project's
+  key can be rotated or revoked without touching the others. The public
+  key is in `packaging/release_key.pub`.
+- **Built locally, not in CI.** The signing keys never leave the
+  maintainer's Macs, and no CI system is given a secret.
+- **The formula doesn't depend on `tailscale`.** On macOS the Tailscale app
+  covers its own tailnet, and only extra tailnets need the standalone
+  `tailscaled`, so the formula says so in its caveats instead of
+  installing it for everyone.
+
 ## 2026-11-28: The repository was recreated with a rewritten history
 
 - **Decision:** before going public, `reka18/tailhop` was deleted and
