@@ -1,0 +1,135 @@
+# Decision log
+
+Why tailhop is the way it is: each decision, when it was made, and why. It
+sits beside the history of changes. A contributor, a user, or an AI pointed
+at this repository should find the reason for a choice here before having to
+guess it from the code.
+
+Newest first. Add an entry whenever a choice is made that a reader might
+later ask about, in the same pull request that makes it. Each entry says
+what was decided, why, and what it costs or rules out.
+
+## 2026-11-28: The repository was recreated with a rewritten history
+
+- **Decision:** before going public, `reka18/tailhop` was deleted and
+  recreated, and `main` was pushed with a rewritten history in which every
+  commit has the maintainer's public author email.
+- **Why:** one early commit's author email was a machine's private tailnet
+  hostname. Rewriting `main` wasn't enough: GitHub keeps every pull
+  request's commits under a ref that nobody can delete, so the old commit
+  would have stayed readable through pull request #1.
+- **Cost:** pull request #1's page and discussion are gone. The code and the
+  commits are unchanged apart from the author email, so the history is
+  otherwise the same as before.
+
+## 2026-11-27: Squash-merge only
+
+- **Decision:** pull requests merge only by squash, as on the maintainer's
+  other repositories.
+- **Why:** one commit per pull request on `main`, so the history reads as a
+  list of changes. That makes it easy to bisect and easy to revert.
+
+## 2026-11-26: MIT OR Apache-2.0, and CI only on pushes to main
+
+- **Decision:**
+  - dual-licensed MIT OR Apache-2.0, with `LICENSE-MIT` and
+    `LICENSE-APACHE`, the same as tailbus;
+  - CI runs on pushes to `main` and by hand, never on pull requests.
+- **Why:**
+  - The dual license is the Rust convention. It lets users pick, and stays
+    compatible with GPLv2 projects (through MIT) and with patent-conscious
+    ones (through Apache-2.0).
+  - CI runs on a self-hosted runner (see 2026-10-28), and the repository is
+    public. A pull request from a fork must never run code on that machine.
+- **Cost:** a pull request isn't tested until it's merged. Run
+  `cargo test`, `cargo clippy` and `cargo fmt --check` before opening one
+  (README, "Develop").
+
+## 2026-11-26: tailhop lives at reka18/tailhop
+
+- **Decision:** the repository moved to `reka18/tailhop`, beside tailbus and
+  CodeSmith. The README's install line uses https instead of ssh.
+- **Why:** the three are developed together. An https URL works for anyone,
+  without a GitHub key.
+
+## 2026-10-30: A signed-in machine with its tunnel down is not "online"
+
+- **Decision:** a peer that Tailscale reports online but that has no home
+  relay is listed as "signed in, but not connected", and connecting to it
+  says what to check.
+- **Why:** that's a phone with its VPN switched off. Calling it online sent
+  the user looking for an ssh problem that wasn't there.
+
+## 2026-10-28: A pin can name its ssh port; Android phones are found on 8022
+
+- **Decision:** a pinned host can end in `:port`, which tailhop checks
+  before dialing and passes to ssh as `-p`. Autodetect also offers Android
+  phones on the app's tailnet that answer on port 8022, checked in parallel
+  with a short timeout (2026-10-30).
+- **Why:** Android apps can't listen on port 22, so Termux's sshd uses 8022.
+  Autodetect skips phones otherwise, because most don't run sshd.
+
+## 2026-10-28: An offline pin that has moved tailnets says so
+
+- **Decision:** a pinned host that's offline, while a machine of the same
+  name is online on another tailnet, is marked "moved?", and connecting to
+  it names the pin to change.
+- **Why:** otherwise the user sees an offline host on the right tailnet and
+  has no reason to look at the pin.
+
+## 2026-10-28: CI on a self-hosted runner
+
+- **Decision:** the CI workflow runs on `runs-on: self-hosted`, never on
+  GitHub-hosted runners.
+- **Why:** the maintainer runs all CI on their own machines.
+- **Cost:** with no runner registered for the repository, a run waits in
+  the queue until one is.
+
+## 2026-10-23: Hosts are found automatically, and the config is optional
+
+- **Decision:** with no config at all, tailhop offers every machine online
+  on the tailnet the Tailscale app is connected to. It leaves out phones,
+  tablets, the machine itself and Mullvad exit nodes. Configured hosts stay
+  pinned at the top, and `autodetect = false` turns discovery off.
+- **Why:** the first run should be useful without writing a file, and the
+  tailnet already knows its machines.
+
+## 2026-10-23: One userspace tailscaled per extra tailnet
+
+- **Decision:** hosts on the tailnet the Tailscale app is signed in to are
+  dialed directly. Each other tailnet gets its own userspace-networking
+  `tailscaled`, started and signed in on demand (`tailhop join`,
+  `tailhop up`, `tailhop leave`), and ssh reaches its hosts through a
+  `tailscale nc` ProxyCommand.
+- **Why:** the Tailscale app connects to one tailnet at a time. Userspace
+  daemons need no root and no second network interface, and several can
+  run beside the app.
+- **Cost:** a standalone `tailscaled` is needed, which Tailscale.app doesn't
+  ship (README, "How it works").
+- **Detail:** tailhop waits for a new daemon to answer instead of for its
+  socket file, so a stale socket can't fool it. Stopping a daemon leaves
+  open sessions' `tailscale nc` proxies alone.
+
+## 2026-10-23: The login user is asked once and remembered
+
+- **Decision:** the first connection to a host with no known user asks for
+  one, offering the local user, and remembers it in
+  `~/.local/state/tailhop/users.toml`. A user set in `~/.ssh/config` wins,
+  and `tailhop user@machine` logs in as that user and updates the memory.
+- **Why:** the user often differs from machine to machine, and asking every
+  time is tedious. `~/.ssh/config` is where ssh users already keep it.
+
+## 2026-10-23: A Rust program, not a shell script
+
+- **Decision:** tailhop began as a port of a personal shell script to Rust,
+  with hosts read from `~/.config/tailhop/config.toml` instead of
+  hardcoded.
+- **Why:** the reachability checks run in parallel, the menu and the
+  errors explain more, and the logic is tested (`cargo test`).
+
+## Standing rules for contributions
+
+- **No customer or client names, and no private hostnames or tailnet
+  names,** in code, docs, commits or pull requests. The repository is
+  public, and examples use made-up names.
+- **Through pull requests,** with signed commits.

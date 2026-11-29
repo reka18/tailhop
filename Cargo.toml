@@ -5,6 +5,7 @@ edition = "2024"
 rust-version = "1.85"
 description = "Pick a machine on your tailnets and ssh into it, with preflight checks"
 repository = "https://github.com/reka18/tailhop"
+license = "MIT OR Apache-2.0"
 publish = false
 
 [dependencies]
