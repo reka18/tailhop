@@ -6,7 +6,18 @@ rust-version = "1.85"
 description = "Pick a machine on your tailnets and ssh into it, with preflight checks"
 repository = "https://github.com/reka18/tailhop"
 license = "MIT OR Apache-2.0"
-publish = false
+readme = "README.md"
+keywords = ["ssh", "tailscale", "tailnet", "cli", "tui"]
+categories = ["command-line-utilities", "network-programming"]
+# Only what the build needs (src/ and the example config it embeds) plus
+# the docs crates.io shows.
+include = [
+    "/src/**",
+    "/config.example.toml",
+    "/README.md",
+    "/LICENSE-MIT",
+    "/LICENSE-APACHE",
+]
 
 [dependencies]
 anyhow = "1.0.104"
